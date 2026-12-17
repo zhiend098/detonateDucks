@@ -494,12 +494,12 @@
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'detonate-ducks-app';
         const CONFIG_STORAGE_KEY = 'detonate_ducks_firebase_config';
         let firebaseConfig = {
-           "apiKey": "AIzaSyAUE0Wi4uEEM5Up86UE2WKaQVG57PAeWmU",
-            "authDomain": "detonateducks.firebaseapp.com",
-            "projectId": "detonateducks",
-            "storageBucket": "detonateducks.firebasestorage.app",
-            "messagingSenderId": "598125059888",
-            "appId": "1:598125059888:web:2d032d2c8cd895fc16f2f5"
+              "apiKey": "AIzaSyAUE0Wi4uEEM5Up86UE2WKaQVG57PAeWmU",
+              "authDomain": "detonateducks.firebaseapp.com",
+              "projectId": "detonateducks",
+              "storageBucket": "detonateducks.firebasestorage.app",
+              "messagingSenderId": "598125059888",
+              "appId": "1:598125059888:web:2d032d2c8cd895fc16f2f5"
         };
         if (!firebaseConfig) {
             try {
@@ -829,7 +829,11 @@
                 showToast(`Room ${code} created!`, '🎉');
             } catch (err) {
                 console.error(err);
-                showToast('Could not create room.', '❌');
+                if (err.code === 'permission-denied') {
+                    showToast('Firestore Rules blocked write! Check Rules tab in Firebase Console.', '🔒');
+                } else {
+                    showToast('Could not create room.', '❌');
+                }
             }
         };
 
@@ -1091,6 +1095,23 @@
             add('NINJA', 4);
             add('DISCO', 4);
             add('BREAD', 4);
+            add('WIZARD', 4);
+
+            deck = shuffleArray(deck);
+
+            // Deal 4 random cards + 1 guaranteed Breadcrumb (Defuse) to each player
+            const players = roomData.players.map(p => ({
+                ...p,
+                alive: true,
+                hand: [makeCard('DEFUSE'), ...deck.splice(0, 4)]
+            }));
+
+            // Add (players.length - 1) Detonate Duck bombs and reshuffle
+            for (let i = 0; i < players.length - 1; i++) {
+                deck.push(makeCard('DETONATE'));
+            }
+            deck = shuffleArray(deck);
+
             await updateRoomState({
                 status: 'playing',
                 players,
