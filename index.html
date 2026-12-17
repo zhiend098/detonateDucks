@@ -493,7 +493,14 @@
         // Environment globals (with graceful fallbacks)
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'detonate-ducks-app';
         const CONFIG_STORAGE_KEY = 'detonate_ducks_firebase_config';
-        let firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        let firebaseConfig = {
+           "apiKey": "AIzaSyAUE0Wi4uEEM5Up86UE2WKaQVG57PAeWmU",
+            "authDomain": "detonateducks.firebaseapp.com",
+            "projectId": "detonateducks",
+            "storageBucket": "detonateducks.firebasestorage.app",
+            "messagingSenderId": "598125059888",
+            "appId": "1:598125059888:web:2d032d2c8cd895fc16f2f5"
+        };
         if (!firebaseConfig) {
             try {
                 const saved = localStorage.getItem(CONFIG_STORAGE_KEY);
