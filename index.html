@@ -493,14 +493,14 @@
         // Environment globals (with graceful fallbacks)
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'detonate-ducks-app';
         const CONFIG_STORAGE_KEY = 'detonate_ducks_firebase_config';
-        let firebaseConfig = {
-              "apiKey": "AIzaSyAUE0Wi4uEEM5Up86UE2WKaQVG57PAeWmU",
-              "authDomain": "detonateducks.firebaseapp.com",
-              "projectId": "detonateducks",
-              "storageBucket": "detonateducks.firebasestorage.app",
-              "messagingSenderId": "598125059888",
-              "appId": "1:598125059888:web:2d032d2c8cd895fc16f2f5"
-        };
+       let firebaseConfig = {
+          "apiKey": "AIzaSyAUE0Wi4uEEM5Up86UE2WKaQVG57PAeWmU",
+          "authDomain": "detonateducks.firebaseapp.com",
+          "projectId": "detonateducks",
+          "storageBucket": "detonateducks.firebasestorage.app",
+          "messagingSenderId": "598125059888",
+          "appId": "1:598125059888:web:2d032d2c8cd895fc16f2f5"
+        }      
         if (!firebaseConfig) {
             try {
                 const saved = localStorage.getItem(CONFIG_STORAGE_KEY);
@@ -1012,58 +1012,6 @@
             await updateRoomState({ chat });
         };
 
-        window.addBotToLobby = async () => {
-            if (!roomData || roomData.hostId !== myUserId) return;
-            if (roomData.players.length >= 5) {
-                showToast('Room is full (5 max)!', '🚫');
-                return;
-            }
-            const botNames = ['Bot Quack', 'Robo Beak', 'Cyber Duck', 'Waddle AI'];
-            const botName = botNames[roomData.players.length % botNames.length];
-            const botId = 'bot-' + Math.random().toString(36).slice(2, 8);
-            const players = [...roomData.players, {
-                id: botId,
-                name: botName,
-                avatar: '🤖',
-                isBot: true,
-                ready: true,
-                alive: true,
-                hand: []
-            }];
-            const chat = [...(roomData.chat || []).slice(-30), {
-                sender: 'System',
-                text: `🤖 ${botName} joined the pond!`,
-                ts: Date.now()
-            }];
-            await updateDoc(getRoomDocRef(currentRoomCode), { players, chat, updatedAt: Date.now() });
-        };
-
-        window.sendLobbyChat = async (e) => {
-            e.preventDefault();
-            const input = document.getElementById('lobby-chat-input');
-            const text = input.value.trim();
-            if (!text || !roomData) return;
-            input.value = '';
-            const me = roomData.players.find(p => p.id === myUserId);
-            const chat = [...(roomData.chat || []).slice(-35), {
-                sender: me ? `${me.avatar} ${me.name}` : 'Duck',
-                text,
-                ts: Date.now()
-            }];
-            await updateDoc(getRoomDocRef(currentRoomCode), { chat, updatedAt: Date.now() });
-        };
-
-        window.sendQuickReaction = async (text) => {
-            if (!roomData) return;
-            const me = roomData.players.find(p => p.id === myUserId);
-            const chat = [...(roomData.chat || []).slice(-35), {
-                sender: me ? `${me.avatar} ${me.name}` : 'Duck',
-                text,
-                ts: Date.now()
-            }];
-            await updateDoc(getRoomDocRef(currentRoomCode), { chat, updatedAt: Date.now() });
-        };
-
         /* --- DECK HELPERS --- */
         function shuffleArray(arr) {
             const a = [...arr];
@@ -1140,25 +1088,6 @@
                 discardPile: [],
                 pendingBomb: null,
                 winnerId: null
-            });
-        };
-
-        window.returnToLobby = async () => {
-            if (!roomData || !currentRoomCode) return;
-            const players = roomData.players.map(p => ({
-                ...p,
-                ready: p.id === roomData.hostId || p.isBot,
-                alive: true,
-                hand: []
-            }));
-            await updateDoc(getRoomDocRef(currentRoomCode), {
-                status: 'lobby',
-                players,
-                deck: [],
-                discardPile: [],
-                pendingBomb: null,
-                winnerId: null,
-                updatedAt: Date.now()
             });
         };
 
