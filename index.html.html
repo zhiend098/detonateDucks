@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detonate Ducks - Multiplayer Party Card Game</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Google Fonts: Fredoka (playful headers) & Nunito (clean UI) -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Nunito', sans-serif;
+            background: radial-gradient(circle at 50% 20%, #fef3c7 0%, #fde68a 45%, #f59e0b 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+            user-select: none;
+        }
+        h1, h2, h3, .font-display {
+            font-family: 'Fredoka', sans-serif;
+        }
+        /* Card Hover & Lift Physics */
+        .game-card {
+            transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.16), 0 10px 18px rgba(0, 0, 0, 0.15);
+        }
+        .game-card:hover:not(.disabled-card) {
+            transform: translateY(-16px) scale(1.05);
+            box-shadow: 0 14px 0 rgba(0, 0, 0, 0.18), 0 22px 30px rgba(0, 0, 0, 0.25);
+            z-index: 30;
+        }
+        .game-card.selected-card {
+            transform: translateY(-20px) scale(1.06);
+            box-shadow: 0 0 0 4px #facc15, 0 14px 0 rgba(0, 0, 0, 0.2), 0 24px 32px rgba(0, 0, 0, 0.3);
+            z-index: 40;
+        }
+        /* Felt Tabletop Surface */
+        .table-felt {
+            background: radial-gradient(circle at center, #0d9488 0%, #0f766e 70%, #115e59 100%);
+            box-shadow: inset 0 0 60px rgba(0,0,0,0.45), 0 12px 30px rgba(0,0,0,0.25);
+        }
+        /* Animations */
+        @keyframes floatSlow {
+            0%, 100% { transform: translateY(0px) rotate(-1deg); }
+            50% { transform: translateY(-8px) rotate(1deg); }
+        }
+        .animate-float {
+            animation: floatSlow 3.5s ease-in-out infinite;
+        }
+        @keyframes popIn {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px) rotate(-2deg); }
+            40%, 80% { transform: translateX(8px) rotate(2deg); }
+        }
+        .animate-shake {
+            animation: shake 0.45s ease-in-out;
+        }
+        .custom-scroll::-webkit-scrollbar {
+            height: 8px;
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(0,0,0,0.1);
+            border-radius: 999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.4);
+            border-radius: 999px;
+        }
+        .card-pattern {
+            background-image: radial-gradient(rgba(255,255,255,0.2) 1.5px, transparent 1.5px);
+            background-size: 12px 12px;
+        }
+    </style>
+</head>
+<body class="text-slate-900 flex flex-col items-center justify-between p-2 sm:p-4">
+
+    <!-- ==================== 0. TOAST NOTIFICATION ==================== -->
+    <div id="toast-banner" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[100] bg-slate-900 text-white px-5 py-2.5 rounded-full shadow-2xl border-2 border-amber-400 font-bold text-sm flex items-center gap-2 animate-pop">
+        <span id="toast-icon">✅</span>
+        <span id="toast-text">Copied!</span>
+    </div>
+
+    <!-- ==================== 1. HOME / LOBBY ENTRY SCREEN ==================== -->
+    <div id="home-screen" class="w-full max-w-xl bg-white/95 backdrop-blur rounded-3xl shadow-2xl border-4 border-amber-500 p-6 sm:p-8 my-auto animate-pop">
+        <div class="text-center mb-5">
+            <div class="inline-flex items-center justify-center w-20 h-20 rounded-full bg-amber-100 border-4 border-amber-400 text-5xl mb-3 shadow-inner animate-float">
+                🦆
+            </div>
+            <h1 class="text-4xl sm:text-5xl font-bold text-amber-600 tracking-tight drop-shadow-sm">
+                DETONATE <span class="text-rose-600">DUCKS</span>
+            </h1>
+            <p class="text-slate-600 font-semibold mt-1 text-sm sm:text-base">
+                Real-time multiplayer explosive waterfowl card game! Create a room, share the link, and survive the pond.
+            </p>
+        </div>
+
+        <!-- Connection Status -->
+        <div id="auth-status-pill" class="mb-4 text-center">
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold">
+                <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                Connecting to pond servers...
+            </span>
+        </div>
+
+        <!-- Player Name Input -->
+        <div class="mb-4">
+            <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+                Your Duck Name
+            </label>
+            <input type="text" id="entry-player-name" maxlength="16" placeholder="e.g. Captain Quack"
+                class="w-full bg-slate-50 border-2 border-slate-300 rounded-xl px-4 py-3 font-bold text-slate-800 focus:outline-none focus:border-amber-500 transition">
+        </div>
+
+        <!-- Avatar Selector -->
+        <div class="mb-6">
+            <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+                Choose Your Avatar
+            </label>
+            <div id="avatar-picker" class="grid grid-cols-6 gap-2">
+                <!-- Populated by JS -->
+            </div>
+        </div>
+
+        <!-- Create Room Button -->
+        <button id="create-room-btn" onclick="window.createRoom()" class="w-full py-3.5 rounded-2xl bg-gradient-to-b from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:translate-y-1 text-white font-display text-2xl font-bold shadow-[0_6px_0_#b45309] border-2 border-amber-600 transition cursor-pointer mb-4">
+            🚀 Create Room
+        </button>
+
+        <div class="flex items-center gap-3 my-4">
+            <div class="flex-1 h-0.5 bg-slate-200 rounded"></div>
+            <span class="text-xs font-extrabold uppercase text-slate-400">Or Join a Friend</span>
+            <div class="flex-1 h-0.5 bg-slate-200 rounded"></div>
+        </div>
+
+        <!-- Join Room by Code -->
+        <div class="flex gap-2">
+            <input type="text" id="join-room-code-input" maxlength="6" placeholder="ROOM CODE (e.g. ABC12)"
+                class="flex-1 uppercase tracking-widest text-center bg-slate-50 border-2 border-slate-300 rounded-xl px-3 py-3 font-extrabold text-slate-800 focus:outline-none focus:border-emerald-500 transition">
+            <button onclick="window.joinRoomFromInput()" class="px-6 py-3 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 active:translate-y-0.5 text-white font-display font-bold text-lg shadow-[0_4px_0_#047857] border-2 border-emerald-700 transition cursor-pointer shrink-0">
+                Join
+            </button>
+        </div>
+
+        <!-- Detected Invite Link Banner -->
+        <div id="invite-detected-banner" class="hidden mt-4 p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-300 text-center">
+            <p class="text-xs sm:text-sm font-bold text-emerald-800">
+                🎉 Room link detected: <span id="invite-code-display" class="font-display text-base text-emerald-700 tracking-wider"></span>! Enter your name and click <strong>Join</strong>.
+            </p>
+        </div>
+    </div>
+
+    <!-- ==================== 2. WAITING ROOM / LOBBY ==================== -->
+    <div id="lobby-screen" class="hidden w-full max-w-4xl bg-white/95 backdrop-blur rounded-3xl shadow-2xl border-4 border-amber-500 p-4 sm:p-6 my-auto animate-pop">
+        <!-- Header -->
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-amber-100 pb-4 mb-4">
+            <div class="flex items-center gap-2.5">
+                <span class="text-3xl">🦆</span>
+                <div>
+                    <h1 class="font-display text-2xl sm:text-3xl font-bold text-amber-600 leading-none">Waiting Room</h1>
+                    <p class="text-xs font-bold text-slate-500 mt-0.5">Share the link below so friends can hop in!</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <div class="bg-amber-100 border-2 border-amber-400 rounded-2xl px-4 py-1.5 text-center">
+                    <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 leading-none">Room Code</div>
+                    <div id="lobby-room-code" class="font-display text-2xl font-bold text-rose-600 tracking-widest leading-tight">-----</div>
+                </div>
+                <button onclick="window.leaveRoom()" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-bold text-rose-700 cursor-pointer">
+                    Leave
+                </button>
+            </div>
+        </div>
+
+        <!-- Shareable Link Box -->
+        <div class="bg-slate-50 border-2 border-dashed border-amber-400 rounded-2xl p-3 mb-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div class="flex-1 min-w-0">
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-0.5">🔗 Shareable Invite Link</div>
+                <input type="text" id="share-link-input" readonly class="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-700 focus:outline-none truncate">
+            </div>
+            <button onclick="window.copyShareLink()" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-white font-display font-bold text-sm sm:text-base shadow-[0_4px_0_#b45309] active:translate-y-0.5 transition cursor-pointer shrink-0">
+                📋 Copy Link
+            </button>
+        </div>
+
+        <!-- Two Column Layout: Players List + Live Chat -->
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-5">
+            <!-- Connected Players -->
+            <div class="md:col-span-3 flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-600">
+                        Players (<span id="lobby-player-count">0</span>/5)
+                    </h2>
+                    <button id="add-bot-btn" onclick="window.addBotToLobby()" class="hidden px-3 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 text-xs font-extrabold text-indigo-700 cursor-pointer transition">
+                        ➕ Add AI Bot
+                    </button>
+                </div>
+                <div id="lobby-players-list" class="space-y-2.5">
+                    <!-- Players rendered dynamically -->
+                </div>
+            </div>
+
+            <!-- Live Room Chat & Quick Reactions -->
+            <div class="md:col-span-2 bg-slate-900/90 rounded-2xl border-2 border-amber-400/70 p-3 flex flex-col h-64 md:h-auto min-h-[240px]">
+                <h3 class="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-2">💬 Lobby Chat</h3>
+                <div id="lobby-chat-messages" class="custom-scroll flex-1 overflow-y-auto space-y-1.5 pr-1 text-xs text-slate-100 mb-2">
+                    <!-- Messages appear here -->
+                </div>
+                <!-- Quick Reactions -->
+                <div class="flex items-center justify-between gap-1 mb-2">
+                    <button onclick="window.sendQuickReaction('🦆 QUACK!')" class="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-sm cursor-pointer">🦆</button>
+                    <button onclick="window.sendQuickReaction('🔥 Ready!')" class="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-sm cursor-pointer">🔥</button>
+                    <button onclick="window.sendQuickReaction('😂')" class="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-sm cursor-pointer">😂</button>
+                    <button onclick="window.sendQuickReaction('💣 Boom!')" class="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-sm cursor-pointer">💣</button>
+                    <button onclick="window.sendQuickReaction('👋 Hi!')" class="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-sm cursor-pointer">👋</button>
+                </div>
+                <!-- Chat Input -->
+                <form onsubmit="window.sendLobbyChat(event)" class="flex gap-1.5">
+                    <input type="text" id="lobby-chat-input" maxlength="80" placeholder="Say hi..."
+                        class="flex-1 min-w-0 bg-slate-800 border border-slate-600 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400">
+                    <button type="submit" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-white font-bold text-xs cursor-pointer shrink-0">Send</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Bottom Action Bar (Ready Toggle / Host Start Button) -->
+        <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t-2 border-slate-100">
+            <p id="lobby-status-hint" class="text-xs sm:text-sm font-bold text-slate-500 text-center sm:text-left">
+                Waiting for at least 2 players to start...
+            </p>
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+                <button id="toggle-ready-btn" onclick="window.toggleReady()" class="hidden flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-lg shadow-[0_4px_0_#047857] border-2 border-emerald-700 active:translate-y-0.5 transition cursor-pointer">
+                    ✅ I'm Ready!
+                </button>
+                <button id="start-game-btn" onclick="window.hostStartGame()" disabled class="hidden flex-1 sm:flex-none px-8 py-3 rounded-2xl bg-gradient-to-b from-amber-400 to-amber-500 disabled:from-slate-300 disabled:to-slate-400 disabled:shadow-none disabled:border-slate-400 disabled:cursor-not-allowed text-white font-display font-bold text-xl shadow-[0_5px_0_#b45309] border-2 border-amber-600 active:translate-y-0.5 transition cursor-pointer">
+                    🚀 Start Game
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 3. MAIN GAME BOARD ==================== -->
+    <div id="game-board" class="hidden w-full max-w-6xl flex-col gap-3 sm:gap-4 my-auto">
+
+        <!-- Top Bar: Title, Turn Badge, Room Code -->
+        <header class="flex flex-wrap items-center justify-between gap-2 bg-white/90 backdrop-blur rounded-2xl px-4 py-2.5 shadow-md border-2 border-amber-400">
+            <div class="flex items-center gap-2">
+                <span class="text-2xl">🦆</span>
+                <h1 class="font-display font-bold text-xl sm:text-2xl text-amber-600">DETONATE <span class="text-rose-600">DUCKS</span></h1>
+                <span id="game-room-badge" class="hidden sm:inline-block px-2 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-[11px] font-extrabold text-amber-800 tracking-wider"></span>
+            </div>
+            <div id="turn-indicator" class="px-4 py-1.5 rounded-full bg-amber-100 border-2 border-amber-400 font-bold text-sm sm:text-base text-amber-900 flex items-center gap-2">
+                <span>Turn:</span>
+                <span id="current-turn-name" class="font-display text-rose-600">Player 1</span>
+                <span id="turns-remaining-badge" class="hidden px-2 py-0.5 rounded-full bg-rose-600 text-white text-xs font-extrabold">2 TURNS</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="window.openRulesModal()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs sm:text-sm font-bold text-slate-700 transition cursor-pointer">❓ Rules</button>
+                <button onclick="window.returnToLobby()" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs sm:text-sm font-bold text-rose-700 transition cursor-pointer">🚪 Lobby</button>
+            </div>
+        </header>
+
+        <!-- Opponents Row -->
+        <section id="players-status-bar" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-3">
+            <!-- Populated dynamically -->
+        </section>
+
+        <!-- Center Tabletop Area: Felt Board + Live Log -->
+        <section class="grid grid-cols-1 lg:grid-cols-4 gap-3 sm:gap-4">
+            <!-- Felt Table -->
+            <div class="lg:col-span-3 table-felt rounded-3xl border-4 border-amber-700/80 p-4 sm:p-6 flex flex-col sm:flex-row items-center justify-around gap-6 relative min-h-[220px]">
+                
+                <!-- Draw Pile -->
+                <div class="flex flex-col items-center gap-2">
+                    <button id="draw-pile-btn" onclick="window.handleDrawCard()" class="group relative w-32 sm:w-36 h-44 sm:h-48 rounded-2xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 border-4 border-white shadow-[0_8px_0_rgba(0,0,0,0.3)] card-pattern flex flex-col items-center justify-center text-white transition transform hover:-translate-y-2 hover:scale-105 active:translate-y-1 cursor-pointer">
+                        <span class="text-5xl mb-1 drop-shadow-md group-hover:scale-110 transition">🦆</span>
+                        <span class="font-display font-bold text-sm tracking-wide uppercase drop-shadow">Draw Card</span>
+                        <span id="draw-count-badge" class="mt-2 px-3 py-0.5 rounded-full bg-black/40 border border-white/40 text-xs font-extrabold">20 left</span>
+                    </button>
+                    <span class="text-xs font-bold text-teal-100 uppercase tracking-wider">Click to End Turn</span>
+                </div>
+
+                <!-- Center Status / Bomb Alert -->
+                <div class="flex flex-col items-center text-center max-w-[220px]">
+                    <div id="bomb-threat-meter" class="px-3 py-1.5 rounded-xl bg-black/30 border border-white/20 text-white text-xs sm:text-sm font-bold mb-2">
+                        💣 Bombs in Deck: <span id="bombs-in-deck-count" class="text-amber-300 font-extrabold">1</span>
+                    </div>
+                    <p id="table-action-hint" class="text-teal-50 font-semibold text-xs sm:text-sm leading-snug">
+                        Play action cards, a matching pair, or draw a card!
+                    </p>
+                </div>
+
+                <!-- Discard Pile -->
+                <div class="flex flex-col items-center gap-2">
+                    <div id="discard-pile-slot" class="w-32 sm:w-36 h-44 sm:h-48 rounded-2xl border-4 border-dashed border-white/40 bg-black/20 flex flex-col items-center justify-center text-white/60 text-xs font-bold text-center p-2">
+                        <span class="text-3xl mb-1 opacity-50">🃏</span>
+                        Discard Pile<br>(Empty)
+                    </div>
+                    <span class="text-xs font-bold text-teal-100 uppercase tracking-wider">Top Discard</span>
+                </div>
+            </div>
+
+            <!-- Live Game Log -->
+            <div class="bg-slate-900/85 backdrop-blur rounded-3xl border-2 border-amber-400/60 p-3 flex flex-col h-56 lg:h-auto max-h-64">
+                <h3 class="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-2 flex items-center gap-1.5">
+                    📜 Live Game Log
+                </h3>
+                <div id="game-log" class="custom-scroll flex-1 overflow-y-auto space-y-1.5 pr-1 text-xs text-slate-100">
+                    <!-- Logs appear here -->
+                </div>
+            </div>
+        </section>
+
+        <!-- Current Player Hand Tray -->
+        <section class="bg-white/90 backdrop-blur rounded-3xl border-4 border-amber-400 shadow-xl p-3 sm:p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl">🖐️</span>
+                    <h2 id="hand-owner-title" class="font-display font-bold text-lg sm:text-xl text-slate-800">Your Hand</h2>
+                    <span id="hand-count-pill" class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold">0 cards</span>
+                </div>
+                <div id="pair-combo-controls" class="hidden flex items-center gap-2">
+                    <span class="text-xs font-bold text-purple-700 bg-purple-100 px-2.5 py-1 rounded-full">Pair Selected!</span>
+                    <button onclick="window.playSelectedPair()" class="px-3 py-1 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow cursor-pointer">✨ Play Pair to Steal</button>
+                    <button onclick="window.clearSelection()" class="px-2 py-1 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs cursor-pointer">Cancel</button>
+                </div>
+            </div>
+            
+            <!-- Scrollable Hand Container -->
+            <div id="player-hand" class="custom-scroll flex items-end gap-3 overflow-x-auto pb-4 pt-6 px-2 min-h-[195px]">
+                <!-- Cards rendered dynamically -->
+            </div>
+        </section>
+    </div>
+
+    <!-- ==================== 4. MODALS ==================== -->
+
+    <!-- Quack Vision (See the Future) Modal -->
+    <div id="peek-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 border-4 border-indigo-500 shadow-2xl text-center animate-pop">
+            <h2 class="font-display text-2xl sm:text-3xl font-bold text-indigo-700 mb-1">🔮 Quack Vision!</h2>
+            <p class="text-slate-500 text-sm font-semibold mb-4">Top 3 cards of the draw pile (leftmost is next):</p>
+            <div id="peek-cards-container" class="flex justify-center gap-3 mb-6 flex-wrap"></div>
+            <button onclick="window.closeModal('peek-modal')" class="px-8 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-display font-bold text-lg shadow-[0_4px_0_#3730a3] cursor-pointer">
+                Got it!
+            </button>
+        </div>
+    </div>
+
+    <!-- Re-insert Detonate Duck Modal (After Defusing with Breadcrumb) -->
+    <div id="defuse-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 border-4 border-emerald-500 shadow-2xl text-center animate-pop">
+            <div class="text-5xl mb-2">🍞</div>
+            <h2 class="font-display text-2xl sm:text-3xl font-bold text-emerald-700 mb-1">Phew! Defused!</h2>
+            <p class="text-slate-600 text-sm font-semibold mb-4">
+                Your <strong>Breadcrumb Defuse</strong> distracted the duck! Secretly choose where to hide the <strong>Detonate Duck 💣</strong> back in the deck:
+            </p>
+            <div class="grid grid-cols-2 gap-2.5 mb-3">
+                <button onclick="window.reinsertBomb('top')" class="py-3 rounded-xl bg-rose-100 hover:bg-rose-200 border-2 border-rose-400 font-bold text-rose-800 cursor-pointer">1️⃣ Top (Next Card!)</button>
+                <button onclick="window.reinsertBomb('second')" class="py-3 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-400 font-bold text-amber-800 cursor-pointer">2️⃣ 2nd from Top</button>
+                <button onclick="window.reinsertBomb('third')" class="py-3 rounded-xl bg-yellow-100 hover:bg-yellow-200 border-2 border-yellow-400 font-bold text-yellow-800 cursor-pointer">3️⃣ 3rd from Top</button>
+                <button onclick="window.reinsertBomb('bottom')" class="py-3 rounded-xl bg-sky-100 hover:bg-sky-200 border-2 border-sky-400 font-bold text-sky-800 cursor-pointer">⬇️ Bottom of Deck</button>
+            </div>
+            <button onclick="window.reinsertBomb('random')" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-display font-bold text-lg shadow-[0_4px_0_#047857] cursor-pointer">
+                🎲 Surprise Me (Random Spot)
+            </button>
+        </div>
+    </div>
+
+    <!-- Target Player Modal -->
+    <div id="target-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 border-4 border-purple-500 shadow-2xl text-center animate-pop">
+            <h2 id="target-modal-title" class="font-display text-2xl font-bold text-purple-700 mb-1">🎯 Pick a Target!</h2>
+            <p id="target-modal-desc" class="text-slate-500 text-sm font-semibold mb-4">Choose a player to steal a random card from:</p>
+            <div id="target-players-list" class="space-y-2 mb-4"></div>
+            <button onclick="window.closeModal('target-modal')" class="px-6 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 font-bold text-slate-700 text-sm cursor-pointer">
+                Cancel
+            </button>
+        </div>
+    </div>
+
+    <!-- Alert / Event Modal -->
+    <div id="event-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 border-4 border-rose-500 shadow-2xl text-center animate-pop">
+            <div id="event-modal-icon" class="text-6xl mb-2">💥</div>
+            <h2 id="event-modal-title" class="font-display text-2xl font-bold text-rose-600 mb-2">BOOM!</h2>
+            <p id="event-modal-text" class="text-slate-700 font-semibold text-sm mb-5">A duck just exploded!</p>
+            <button onclick="window.closeModal('event-modal')" class="px-8 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-display font-bold text-lg cursor-pointer">
+                Got it
+            </button>
+        </div>
+    </div>
+
+    <!-- Rules Modal -->
+    <div id="rules-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 border-4 border-amber-500 shadow-2xl animate-pop max-h-[85vh] overflow-y-auto custom-scroll">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="font-display text-2xl font-bold text-amber-600">📖 Card Guide</h2>
+                <button onclick="window.closeModal('rules-modal')" class="text-slate-400 hover:text-slate-700 font-bold text-xl cursor-pointer">✕</button>
+            </div>
+            <div class="grid grid-cols-1 gap-2 text-xs sm:text-sm">
+                <div class="p-2 rounded-xl bg-rose-50 border border-rose-200"><strong>💣 Detonate Duck:</strong> Eliminates you unless you hold a Breadcrumb Defuse!</div>
+                <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200"><strong>🍞 Breadcrumb (Defuse):</strong> Saves you from a Detonate Duck and lets you hide it back in the deck.</div>
+                <div class="p-2 rounded-xl bg-sky-50 border border-sky-200"><strong>🪽 Fly Away (Skip):</strong> Immediately ends your current turn without drawing a card.</div>
+                <div class="p-2 rounded-xl bg-orange-50 border border-orange-200"><strong>⚔️ Peck (Attack):</strong> Ends your turn and forces the next player to take 2 turns (stacks!).</div>
+                <div class="p-2 rounded-xl bg-indigo-50 border border-indigo-200"><strong>🔮 Quack Vision (See the Future):</strong> Privately inspect the top 3 cards of the draw pile.</div>
+                <div class="p-2 rounded-xl bg-teal-50 border border-teal-200"><strong>🔀 Shuffle:</strong> Thoroughly shuffles the draw pile.</div>
+                <div class="p-2 rounded-xl bg-pink-50 border border-pink-200"><strong>🎁 Favor:</strong> Steal a random card from a chosen opponent.</div>
+                <div class="p-2 rounded-xl bg-slate-100 border border-slate-300"><strong>📯 Honk! (Nope):</strong> Play on your turn to cancel pending Attack turns, or automatically blocks an incoming steal if held!</div>
+                <div class="p-2 rounded-xl bg-purple-50 border border-purple-200"><strong>🦆 Combo Ducks (Ninja, Disco, Bread Thief, Wizard):</strong> Click 2 matching cards to steal a random card from any player!</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 5. VICTORY SCREEN ==================== -->
+    <div id="victory-screen" class="hidden fixed inset-0 z-50 bg-gradient-to-br from-amber-500/95 to-rose-600/95 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-8 text-center border-4 border-yellow-300 shadow-2xl animate-pop">
+            <div class="text-7xl mb-3 animate-float">🏆</div>
+            <h2 class="text-sm uppercase tracking-widest font-extrabold text-amber-600">Victory!</h2>
+            <h1 id="winner-name" class="font-display text-4xl sm:text-5xl font-bold text-slate-800 my-2">Player 1</h1>
+            <p class="text-slate-600 font-semibold mb-6">
+                is the last duck floating and wins the golden pond! 🦆✨
+            </p>
+            <button onclick="window.returnToLobby()" class="w-full py-4 rounded-2xl bg-gradient-to-b from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-white font-display text-2xl font-bold shadow-[0_6px_0_#b45309] border-2 border-amber-600 active:translate-y-1 transition cursor-pointer">
+                🔄 Back to Waiting Room
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== FIREBASE & MULTIPLAYER LOGIC ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Environment globals (with graceful fallbacks)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'detonate-ducks-app';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db = null;
+        let auth = null;
+        let myUserId = null;
+
+        // Room & UI state
+        const AVATARS = ['🦆', '🦢', '🪿', '🐥', '🐧', '🦩'];
+        let selectedAvatar = '🦆';
+        let currentRoomCode = null;
+        let roomData = null;
+        let roomUnsubscribe = null;
+        let selectedCardIndices = [];
+        let pendingTargetAction = null;
+        let aiTimer = null;
+
+        /* --- CARD CATALOG --- */
+        const CARD_TYPES = {
+            DETONATE: {
+                id: 'DETONATE', name: 'Detonate Duck', icon: '💣',
+                desc: 'BOOM! Eliminated unless Defused.',
+                bg: 'from-rose-500 to-red-700', border: 'border-rose-300', badge: 'BOMB'
+            },
+            DEFUSE: {
+                id: 'DEFUSE', name: 'Breadcrumb', icon: '🍞',
+                desc: 'Defuses a bomb & re-hides it.',
+                bg: 'from-emerald-400 to-teal-600', border: 'border-emerald-200', badge: 'DEFUSE'
+            },
+            SKIP: {
+                id: 'SKIP', name: 'Fly Away', icon: '🪽',
+                desc: 'Skip turn without drawing.',
+                bg: 'from-sky-400 to-blue-600', border: 'border-sky-200', badge: 'SKIP'
+            },
+            ATTACK: {
+                id: 'ATTACK', name: 'Peck Attack', icon: '⚔️',
+                desc: 'Next player takes 2 turns!',
+                bg: 'from-orange-400 to-amber-600', border: 'border-orange-200', badge: 'ATTACK'
+            },
+            PEEK: {
+                id: 'PEEK', name: 'Quack Vision', icon: '🔮',
+                desc: 'See the top 3 deck cards.',
+                bg: 'from-indigo-400 to-violet-600', border: 'border-indigo-200', badge: 'PEEK'
+            },
+            SHUFFLE: {
+                id: 'SHUFFLE', name: 'Shuffle', icon: '🔀',
+                desc: 'Shuffle the draw pile.',
+                bg: 'from-teal-400 to-cyan-600', border: 'border-teal-200', badge: 'ACTION'
+            },
+            FAVOR: {
+                id: 'FAVOR', name: 'Favor', icon: '🎁',
+                desc: 'Steal 1 random card.',
+                bg: 'from-pink-400 to-fuchsia-600', border: 'border-pink-200', badge: 'ACTION'
+            },
+            NOPE: {
+                id: 'NOPE', name: 'Honk! (Nope)', icon: '📯',
+                desc: 'Cancels Attack or blocks steal!',
+                bg: 'from-slate-600 to-slate-800', border: 'border-slate-300', badge: 'NOPE'
+            },
+            NINJA: {
+                id: 'NINJA', name: 'Quack Ninja', icon: '🥷',
+                desc: 'Pair of 2: Steal a card!',
+                bg: 'from-purple-500 to-indigo-700', border: 'border-purple-200', badge: 'COMBO', isCombo: true
+            },
+            DISCO: {
+                id: 'DISCO', name: 'Disco Duck', icon: '🪩',
+                desc: 'Pair of 2: Steal a card!',
+                bg: 'from-fuchsia-500 to-pink-600', border: 'border-fuchsia-200', badge: 'COMBO', isCombo: true
+            },
+            BREAD: {
+                id: 'BREAD', name: 'Bread Thief', icon: '🥖',
+                desc: 'Pair of 2: Steal a card!',
+                bg: 'from-amber-500 to-yellow-600', border: 'border-amber-200', badge: 'COMBO', isCombo: true
+            },
+            WIZARD: {
+                id: 'WIZARD', name: 'Wizard Duck', icon: '🧙',
+                desc: 'Pair of 2: Steal a card!',
+                bg: 'from-cyan-500 to-blue-700', border: 'border-cyan-200', badge: 'COMBO', isCombo: true
+            }
+        };
+
+        /* --- INITIALIZATION --- */
+        function renderAvatarPicker() {
+            const container = document.getElementById('avatar-picker');
+            container.innerHTML = AVATARS.map(av => `
+                <button type="button" onclick="window.selectAvatar('${av}')"
+                    class="py-2 rounded-xl text-2xl border-2 transition cursor-pointer ${av === selectedAvatar ? 'bg-amber-200 border-amber-500 scale-105 shadow' : 'bg-slate-50 border-slate-200 hover:bg-amber-50'}">
+                    ${av}
+                </button>
+            `).join('');
+        }
+
+        window.selectAvatar = (av) => {
+            selectedAvatar = av;
+            renderAvatarPicker();
+        };
+
+        function checkUrlForRoomCode() {
+            const params = new URLSearchParams(window.location.search);
+            const code = (params.get('room') || '').trim().toUpperCase();
+            if (code) {
+                document.getElementById('join-room-code-input').value = code;
+                document.getElementById('invite-code-display').textContent = code;
+                document.getElementById('invite-detected-banner').classList.remove('hidden');
+            }
+        }
+
+        async function initFirebase() {
+            const statusPill = document.getElementById('auth-status-pill');
+            if (!firebaseConfig) {
+                statusPill.innerHTML = `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-extrabold">⚠️ Multiplayer config missing</span>`;
+                return;
+            }
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                myUserId = auth.currentUser?.uid || ('duck-' + Math.random().toString(36).slice(2, 10));
+
+                statusPill.innerHTML = `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Online & Ready to Play</span>`;
+            } catch (err) {
+                console.error('Firebase init error:', err);
+                statusPill.innerHTML = `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-extrabold">⚠️ Connection failed: ${err.message}</span>`;
+            }
+        }
+
+        function getRoomDocRef(code) {
+            return doc(db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+        }
+
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 5; i++) code += chars[Math.floor(Math.random() * chars.length)];
+            return code;
+        }
+
+        function showToast(text, icon = '✅') {
+            const banner = document.getElementById('toast-banner');
+            document.getElementById('toast-icon').textContent = icon;
+            document.getElementById('toast-text').textContent = text;
+            banner.classList.remove('hidden');
+            clearTimeout(window._toastTimeout);
+            window._toastTimeout = setTimeout(() => banner.classList.add('hidden'), 2400);
+        }
+
+        function getMyPlayerName() {
+            const raw = document.getElementById('entry-player-name').value.trim();
+            return raw || 'Duck_' + Math.floor(100 + Math.random() * 900);
+        }
+
+        /* --- ROOM CREATION & JOINING --- */
+        window.createRoom = async () => {
+            if (!auth?.currentUser || !db) {
+                showToast('Still connecting to server...', '⏳');
+                return;
+            }
+            const name = getMyPlayerName();
+            const code = generateRoomCode();
+            const roomRef = getRoomDocRef(code);
+
+            const initialRoom = {
+                code,
+                hostId: myUserId,
+                status: 'lobby', // 'lobby' | 'playing' | 'ended'
+                players: [{
+                    id: myUserId,
+                    name,
+                    avatar: selectedAvatar,
+                    isBot: false,
+                    ready: true,
+                    alive: true,
+                    hand: []
+                }],
+                deck: [],
+                discardPile: [],
+                currentPlayerIndex: 0,
+                turnsRemaining: 1,
+                pendingBomb: null, // { playerId, card }
+                winnerId: null,
+                logs: [`🎮 ${name} created room ${code}!`],
+                chat: [{ sender: 'System', text: `Welcome to room ${code}! Share the link to invite friends.`, ts: Date.now() }],
+                updatedAt: Date.now()
+            };
+
+            try {
+                await setDoc(roomRef, initialRoom);
+                updateUrlRoomCode(code);
+                subscribeToRoom(code);
+                showToast(`Room ${code} created!`, '🎉');
+            } catch (err) {
+                console.error(err);
+                showToast('Could not create room.', '❌');
+            }
+        };
+
+        window.joinRoomFromInput = async () => {
+            const code = document.getElementById('join-room-code-input').value.trim().toUpperCase();
+            if (code.length < 4) {
+                showToast('Enter a valid room code!', '⚠️');
+                return;
+            }
+            await joinRoom(code);
+        };
+
+        async function joinRoom(code) {
+            if (!auth?.currentUser || !db) {
+                showToast('Still connecting to server...', '⏳');
+                return;
+            }
+            const name = getMyPlayerName();
+            const roomRef = getRoomDocRef(code);
+
+            try {
+                const snap = await getDoc(roomRef);
+                if (!snap.exists()) {
+                    showToast(`Room ${code} not found!`, '❌');
+                    return;
+                }
+                const data = snap.data();
+                const alreadyIn = data.players.some(p => p.id === myUserId);
+
+                if (!alreadyIn) {
+                    if (data.status !== 'lobby') {
+                        showToast('Game already in progress!', '⏳');
+                        return;
+                    }
+                    if (data.players.length >= 5) {
+                        showToast('Room is full (max 5)!', '🚫');
+                        return;
+                    }
+                    const newPlayers = [...data.players, {
+                        id: myUserId,
+                        name,
+                        avatar: selectedAvatar,
+                        isBot: false,
+                        ready: false,
+                        alive: true,
+                        hand: []
+                    }];
+                    const newChat = [...(data.chat || []).slice(-30), {
+                        sender: 'System',
+                        text: `${selectedAvatar} ${name} hopped into the room!`,
+                        ts: Date.now()
+                    }];
+                    await updateDoc(roomRef, { players: newPlayers, chat: newChat, updatedAt: Date.now() });
+                }
+
+                updateUrlRoomCode(code);
+                subscribeToRoom(code);
+            } catch (err) {
+                console.error(err);
+                showToast('Failed to join room.', '❌');
+            }
+        }
+
+        function updateUrlRoomCode(code) {
+            const url = new URL(window.location.href);
+            if (code) url.searchParams.set('room', code);
+            else url.searchParams.delete('room');
+            window.history.replaceState({}, '', url.toString());
+        }
+
+        function subscribeToRoom(code) {
+            if (roomUnsubscribe) roomUnsubscribe();
+            currentRoomCode = code;
+            const roomRef = getRoomDocRef(code);
+
+            roomUnsubscribe = onSnapshot(roomRef, (snap) => {
+                if (!snap.exists()) {
+                    showToast('Room was closed.', 'ℹ️');
+                    window.leaveRoom();
+                    return;
+                }
+                roomData = snap.data();
+                renderCurrentView();
+            }, (err) => {
+                console.error('Snapshot error:', err);
+                showToast('Sync error with room.', '⚠️');
+            });
+        }
+
+        window.leaveRoom = () => {
+            if (roomUnsubscribe) {
+                roomUnsubscribe();
+                roomUnsubscribe = null;
+            }
+            currentRoomCode = null;
+            roomData = null;
+            clearTimeout(aiTimer);
+            updateUrlRoomCode(null);
+            document.getElementById('lobby-screen').classList.add('hidden');
+            document.getElementById('game-board').classList.add('hidden');
+            document.getElementById('victory-screen').classList.add('hidden');
+            document.getElementById('home-screen').classList.remove('hidden');
+        };
+
+        /* --- WAITING ROOM / LOBBY ACTIONS --- */
+        window.copyShareLink = () => {
+            const input = document.getElementById('share-link-input');
+            input.select();
+            input.setSelectionRange(0, 99999);
+            try {
+                document.execCommand('copy');
+                showToast('Copied invite link!', '📋');
+            } catch {
+                showToast('Press Ctrl+C to copy link', '📋');
+            }
+        };
+
+        window.toggleReady = async () => {
+            if (!roomData || !currentRoomCode) return;
+            const players = roomData.players.map(p =>
+                p.id === myUserId ? { ...p, ready: !p.ready } : p
+            );
+            await updateDoc(getRoomDocRef(currentRoomCode), { players, updatedAt: Date.now() });
+        };
+
+        window.addBotToLobby = async () => {
+            if (!roomData || roomData.hostId !== myUserId) return;
+            if (roomData.players.length >= 5) {
+                showToast('Room is full (5 max)!', '🚫');
+                return;
+            }
+            const botNames = ['Bot Quack', 'Robo Beak', 'Cyber Duck', 'Waddle AI'];
+            const botName = botNames[roomData.players.length % botNames.length];
+            const botId = 'bot-' + Math.random().toString(36).slice(2, 8);
+            const players = [...roomData.players, {
+                id: botId,
+                name: botName,
+                avatar: '🤖',
+                isBot: true,
+                ready: true,
+                alive: true,
+                hand: []
+            }];
+            const chat = [...(roomData.chat || []).slice(-30), {
+                sender: 'System',
+                text: `🤖 ${botName} joined the pond!`,
+                ts: Date.now()
+            }];
+            await updateDoc(getRoomDocRef(currentRoomCode), { players, chat, updatedAt: Date.now() });
+        };
+
+        window.sendLobbyChat = async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('lobby-chat-input');
+            const text = input.value.trim();
+            if (!text || !roomData) return;
+            input.value = '';
+            const me = roomData.players.find(p => p.id === myUserId);
+            const chat = [...(roomData.chat || []).slice(-35), {
+                sender: me ? `${me.avatar} ${me.name}` : 'Duck',
+                text,
+                ts: Date.now()
+            }];
+            await updateDoc(getRoomDocRef(currentRoomCode), { chat, updatedAt: Date.now() });
+        };
+
+        window.sendQuickReaction = async (text) => {
+            if (!roomData) return;
+            const me = roomData.players.find(p => p.id === myUserId);
+            const chat = [...(roomData.chat || []).slice(-35), {
+                sender: me ? `${me.avatar} ${me.name}` : 'Duck',
+                text,
+                ts: Date.now()
+            }];
+            await updateDoc(getRoomDocRef(currentRoomCode), { chat, updatedAt: Date.now() });
+        };
+
+        /* --- DECK HELPERS --- */
+        function shuffleArray(arr) {
+            const a = [...arr];
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+        }
+
+        window.hostStartGame = async () => {
+            if (!roomData || roomData.hostId !== myUserId) return;
+            if (roomData.players.length < 2) {
+                showToast('Need at least 2 players!', '⚠️');
+                return;
+            }
+
+            let uid = 0;
+            const makeCard = (type) => ({ uid: `${Date.now()}-${++uid}`, type });
+            let deck = [];
+            const add = (t, n) => { for (let i = 0; i < n; i++) deck.push(makeCard(t)); };
+
+            add('SKIP', 4);
+            add('ATTACK', 4);
+            add('PEEK', 5);
+            add('SHUFFLE', 4);
+            add('FAVOR', 4);
+            add('NOPE', 4);
+            add('NINJA', 4);
+            add('DISCO', 4);
+            add('BREAD', 4);
+            add('WIZARD', 4);
+            add('DEFUSE', Math.max(1, 5 - roomData.players.length));
+
+            deck = shuffleArray(deck);
+
+            const players = roomData.players.map(p => {
+                const hand = [makeCard('DEFUSE')];
+                for (let i = 0; i < 4; i++) {
+                    if (deck.length > 0) hand.push(deck.pop());
+                }
+                return { ...p, alive: true, hand };
+            });
+
+            // Insert (numPlayers - 1) Detonate Ducks
+            for (let i = 0; i < players.length - 1; i++) deck.push(makeCard('DETONATE'));
+            deck = shuffleArray(deck);
+
+            await updateDoc(getRoomDocRef(currentRoomCode), {
+                status: 'playing',
+                players,
+                deck,
+                discardPile: [],
+                currentPlayerIndex: 0,
+                turnsRemaining: 1,
+                pendingBomb: null,
+                winnerId: null,
+                logs: [`🚀 Match started with ${players.length} ducks! Good luck!`],
+                updatedAt: Date.now()
+            });
+        };
+
+        window.returnToLobby = async () => {
+            if (!roomData || !currentRoomCode) return;
+            const players = roomData.players.map(p => ({
+                ...p,
+                ready: p.id === roomData.hostId || p.isBot,
+                alive: true,
+                hand: []
+            }));
+            await updateDoc(getRoomDocRef(currentRoomCode), {
+                status: 'lobby',
+                players,
+                deck: [],
+                discardPile: [],
+                pendingBomb: null,
+                winnerId: null,
+                updatedAt: Date.now()
+            });
+        };
+
+        /* --- VIEW ROUTER --- */
+        function renderCurrentView() {
+            if (!roomData) return;
+
+            document.getElementById('home-screen').classList.add('hidden');
+
+            if (roomData.status === 'lobby') {
+                document.getElementById('game-board').classList.add('hidden');
+                document.getElementById('game-board').classList.remove('flex');
+                document.getElementById('victory-screen').classList.add('hidden');
+                document.getElementById('defuse-modal').classList.add('hidden');
+                document.getElementById('lobby-screen').classList.remove('hidden');
+                renderLobby();
+            } else if (roomData.status === 'playing') {
+                document.getElementById('lobby-screen').classList.add('hidden');
+                document.getElementById('victory-screen').classList.add('hidden');
+                document.getElementById('game-board').classList.remove('hidden');
+                document.getElementById('game-board').classList.add('flex');
+                renderGameBoard();
+                maybeRunBotTurn();
+            } else if (roomData.status === 'ended') {
+                document.getElementById('lobby-screen').classList.add('hidden');
+                document.getElementById('defuse-modal').classList.add('hidden');
+                const winner = roomData.players.find(p => p.id === roomData.winnerId);
+                document.getElementById('winner-name').textContent = winner ? `${winner.avatar} ${winner.name}` : 'Unknown Duck';
+                document.getElementById('victory-screen').classList.remove('hidden');
+            }
+        }
+
+        function renderLobby() {
+            const isHost = roomData.hostId === myUserId;
+            document.getElementById('lobby-room-code').textContent = roomData.code;
+
+            const shareUrl = new URL(window.location.href);
+            shareUrl.searchParams.set('room', roomData.code);
+            document.getElementById('share-link-input').value = shareUrl.toString();
+
+            document.getElementById('lobby-player-count').textContent = roomData.players.length;
+            document.getElementById('add-bot-btn').classList.toggle('hidden', !isHost || roomData.players.length >= 5);
+
+            const listEl = document.getElementById('lobby-players-list');
+            listEl.innerHTML = roomData.players.map(p => {
+                const isPlayerHost = p.id === roomData.hostId;
+                const isMe = p.id === myUserId;
+                return `
+                    <div class="flex items-center justify-between bg-slate-50 border-2 ${isMe ? 'border-amber-400 bg-amber-50/70' : 'border-slate-200'} rounded-2xl p-3">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <span class="w-10 h-10 rounded-full bg-white border-2 border-amber-300 flex items-center justify-center text-2xl shrink-0">${p.avatar}</span>
+                            <div class="min-w-0">
+                                <div class="font-bold text-sm sm:text-base text-slate-800 truncate flex items-center gap-1.5">
+                                    <span>${p.name}</span>
+                                    ${isMe ? '<span class="text-[10px] bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded-full">YOU</span>' : ''}
+                                    ${isPlayerHost ? '<span class="text-[10px] bg-rose-100 text-rose-700 border border-rose-300 px-1.5 py-0.5 rounded-full">👑 HOST</span>' : ''}
+                                </div>
+                                <div class="text-xs font-bold ${p.ready ? 'text-emerald-600' : 'text-amber-600'}">
+                                    ${p.ready ? '✅ Ready' : '⏳ Not Ready'}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Chat messages
+            const chatEl = document.getElementById('lobby-chat-messages');
+            chatEl.innerHTML = (roomData.chat || []).map(m => `
+                <div class="bg-white/10 rounded-lg px-2 py-1 leading-snug">
+                    <span class="font-extrabold text-amber-300">${m.sender}:</span> ${m.text}
+                </div>
+            `).join('');
+            chatEl.scrollTop = chatEl.scrollHeight;
+
+            // Ready / Start buttons
+            const readyBtn = document.getElementById('toggle-ready-btn');
+            const startBtn = document.getElementById('start-game-btn');
+            const hintEl = document.getElementById('lobby-status-hint');
+            const me = roomData.players.find(p => p.id === myUserId);
+
+            if (isHost) {
+                readyBtn.classList.add('hidden');
+                startBtn.classList.remove('hidden');
+                const canStart = roomData.players.length >= 2;
+                startBtn.disabled = !canStart;
+                hintEl.textContent = canStart
+                    ? 'Ready when you are! Click Start Game to deal cards.'
+                    : 'Share the link or click "Add AI Bot" to start!';
+            } else {
+                startBtn.classList.add('hidden');
+                readyBtn.classList.remove('hidden');
+                if (me?.ready) {
+                    readyBtn.textContent = '⏳ Unready';
+                    readyBtn.className = 'flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-display font-bold text-lg shadow-[0_4px_0_#94a3b8] border-2 border-slate-400 transition cursor-pointer';
+                } else {
+                    readyBtn.textContent = '✅ I\'m Ready!';
+                    readyBtn.className = 'flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-lg shadow-[0_4px_0_#047857] border-2 border-emerald-700 transition cursor-pointer';
+                }
+                hintEl.textContent = 'Waiting for the Host to start the game...';
+            }
+        }
+
+        /* --- GAME BOARD RENDERING --- */
+        function renderCardHTML(card, options = {}) {
+            const info = CARD_TYPES[card.type];
+            const isSmall = options.small;
+            const isSelected = options.selected;
+            const onClickAttr = options.onClick ? `onclick="${options.onClick}"` : '';
+
+            return `
+                <div ${onClickAttr} class="game-card ${isSelected ? 'selected-card' : ''} ${options.disabled ? 'disabled-card opacity-75' : 'cursor-pointer'}
+                    relative shrink-0 ${isSmall ? 'w-24 h-36 p-2' : 'w-28 sm:w-32 h-40 sm:h-44 p-2.5'}
+                    rounded-2xl bg-gradient-to-br ${info.bg} border-4 ${info.border} text-white flex flex-col justify-between text-center">
+                    <div class="flex items-center justify-between text-[9px] font-extrabold tracking-wider opacity-90">
+                        <span class="bg-black/25 px-1.5 py-0.5 rounded-full">${info.badge}</span>
+                        <span>${info.icon}</span>
+                    </div>
+                    <div class="my-auto">
+                        <div class="${isSmall ? 'text-3xl' : 'text-4xl'} drop-shadow-md mb-1">${info.icon}</div>
+                        <div class="font-display font-bold ${isSmall ? 'text-xs' : 'text-sm'} leading-tight drop-shadow">${info.name}</div>
+                    </div>
+                    <div class="text-[9px] sm:text-[10px] font-bold leading-tight bg-black/20 rounded-lg px-1 py-1">
+                        ${info.desc}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderGameBoard() {
+            const current = roomData.players[roomData.currentPlayerIndex];
+            const me = roomData.players.find(p => p.id === myUserId);
+            const isMyTurn = current && current.id === myUserId && !roomData.pendingBomb;
+
+            document.getElementById('game-room-badge').textContent = `ROOM: ${roomData.code}`;
+            document.getElementById('current-turn-name').textContent = current ? `${current.avatar} ${current.name}${current.id === myUserId ? ' (YOU)' : ''}` : '';
+
+            const turnsBadge = document.getElementById('turns-remaining-badge');
+            if (roomData.turnsRemaining > 1) {
+                turnsBadge.textContent = `${roomData.turnsRemaining} TURNS`;
+                turnsBadge.classList.remove('hidden');
+            } else {
+                turnsBadge.classList.add('hidden');
+            }
+
+            // Players status bar
+            document.getElementById('players-status-bar').innerHTML = roomData.players.map((p, idx) => {
+                const isActive = idx === roomData.currentPlayerIndex && p.alive;
+                return `
+                    <div class="rounded-2xl p-2.5 border-2 transition flex items-center justify-between gap-2
+                        ${!p.alive ? 'bg-slate-200/70 border-slate-300 opacity-55 grayscale' :
+                          isActive ? 'bg-amber-50 border-amber-500 shadow-md ring-2 ring-amber-300' :
+                          'bg-white/85 border-slate-200'}">
+                        <div class="min-w-0">
+                            <div class="font-bold text-xs sm:text-sm truncate flex items-center gap-1">
+                                <span>${!p.alive ? '💀' : p.avatar}</span>
+                                <span>${p.name}</span>
+                                ${p.id === myUserId ? '<span class="text-[9px] text-amber-600">(YOU)</span>' : ''}
+                            </div>
+                            <div class="text-[11px] font-bold ${p.alive ? 'text-emerald-700' : 'text-rose-600'}">
+                                ${p.alive ? (isActive ? 'ACTIVE TURN' : 'ALIVE') : 'EXPLODED'}
+                            </div>
+                        </div>
+                        <div class="px-2 py-1 rounded-xl bg-slate-800 text-white text-xs font-extrabold shrink-0">
+                            ${(p.hand || []).length} 🃏
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Deck & Discard
+            document.getElementById('draw-count-badge').textContent = `${(roomData.deck || []).length} left`;
+            const bombsLeft = (roomData.deck || []).filter(c => c.type === 'DETONATE').length;
+            document.getElementById('bombs-in-deck-count').textContent = bombsLeft;
+            document.getElementById('table-action-hint').textContent = isMyTurn
+                ? "It's your turn! Play cards or click Draw Card."
+                : `Waiting for ${current?.name || 'player'}...`;
+
+            const discardSlot = document.getElementById('discard-pile-slot');
+            if (!roomData.discardPile || roomData.discardPile.length === 0) {
+                discardSlot.className = 'w-32 sm:w-36 h-44 sm:h-48 rounded-2xl border-4 border-dashed border-white/40 bg-black/20 flex flex-col items-center justify-center text-white/60 text-xs font-bold text-center p-2';
+                discardSlot.innerHTML = `<span class="text-3xl mb-1 opacity-50">🃏</span>Discard Pile<br>(Empty)`;
+            } else {
+                const topCard = roomData.discardPile[roomData.discardPile.length - 1];
+                discardSlot.className = 'flex items-center justify-center';
+                discardSlot.innerHTML = renderCardHTML(topCard, { disabled: true });
+            }
+
+            // Logs
+            const logEl = document.getElementById('game-log');
+            logEl.innerHTML = (roomData.logs || []).slice().reverse().map(l =>
+                `<div class="bg-white/10 rounded-lg px-2 py-1 leading-snug">${l}</div>`
+            ).join('');
+
+            // Private Hand
+            const myHand = me ? (me.hand || []) : [];
+            document.getElementById('hand-owner-title').textContent = me ? (me.alive ? 'Your Hand' : 'You Exploded 💀') : 'Spectating';
+            document.getElementById('hand-count-pill').textContent = `${myHand.length} cards`;
+
+            document.getElementById('player-hand').innerHTML = myHand.map((card, idx) =>
+                renderCardHTML(card, {
+                    selected: selectedCardIndices.includes(idx),
+                    disabled: !isMyTurn || !me?.alive,
+                    onClick: isMyTurn ? `window.onCardClicked(${idx})` : ''
+                })
+            ).join('');
+
+            // Pair controls
+            document.getElementById('pair-combo-controls').classList.toggle('hidden', selectedCardIndices.length !== 2 || !isMyTurn);
+
+            // Show Defuse modal if I have a pending bomb
+            const hasMyPendingBomb = roomData.pendingBomb && roomData.pendingBomb.playerId === myUserId;
+            document.getElementById('defuse-modal').classList.toggle('hidden', !hasMyPendingBomb);
+        }
+
+        /* --- GAMEPLAY ACTIONS --- */
+        function getNextAliveIndex(players, fromIdx) {
+            let idx = fromIdx;
+            for (let i = 0; i < players.length; i++) {
+                idx = (idx + 1) % players.length;
+                if (players[idx].alive) return idx;
+            }
+            return fromIdx;
+        }
+
+        window.onCardClicked = (handIndex) => {
+            if (!roomData) return;
+            const current = roomData.players[roomData.currentPlayerIndex];
+            if (current.id !== myUserId || roomData.pendingBomb) return;
+
+            const card = current.hand[handIndex];
+            const info = CARD_TYPES[card.type];
+
+            if (info.isCombo) {
+                if (selectedCardIndices.includes(handIndex)) {
+                    selectedCardIndices = selectedCardIndices.filter(i => i !== handIndex);
+                } else if (selectedCardIndices.length === 1 && current.hand[selectedCardIndices[0]].type === card.type) {
+                    selectedCardIndices.push(handIndex);
+                } else {
+                    selectedCardIndices = [handIndex];
+                }
+                renderGameBoard();
+                return;
+            }
+
+            selectedCardIndices = [];
+            if (card.type === 'DEFUSE') {
+                showEventModal('🍞', 'Breadcrumb Ready!', 'This activates automatically if you draw a Detonate Duck!');
+                return;
+            }
+            playActionCard(current.id, handIndex);
+        };
+
+        window.clearSelection = () => {
+            selectedCardIndices = [];
+            renderGameBoard();
+        };
+
+        window.playSelectedPair = () => {
+            if (selectedCardIndices.length !== 2) return;
+            openTargetModal('PAIR', '✨ Combo Pair!', 'Choose a player to steal a random card from:');
+        };
+
+        async function playActionCard(playerId, handIndex) {
+            const players = JSON.parse(JSON.stringify(roomData.players));
+            const deck = [...roomData.deck];
+            const discardPile = [...roomData.discardPile];
+            const logs = [...(roomData.logs || []).slice(-40)];
+            const pIdx = players.findIndex(p => p.id === playerId);
+            const player = players[pIdx];
+            if (!player || !player.hand[handIndex]) return;
+
+            const card = player.hand[handIndex];
+            let nextIdx = roomData.currentPlayerIndex;
+            let turnsRemaining = roomData.turnsRemaining;
+
+            if (card.type === 'FAVOR') {
+                const targets = players.filter(p => p.alive && p.id !== playerId && p.hand.length > 0);
+                if (targets.length === 0) {
+                    showEventModal('🤷', 'No Targets', 'No opponents have cards to steal right now.');
+                    return;
+                }
+                if (player.isBot) {
+                    player.hand.splice(handIndex, 1);
+                    discardPile.push(card);
+                    const target = targets[Math.floor(Math.random() * targets.length)];
+                    executeStealInState(player, target, discardPile, logs);
+                } else {
+                    pendingTargetAction = { type: 'FAVOR', cardIndex: handIndex };
+                    openTargetModal('FAVOR', '🎁 Favor Card!', 'Choose a player to steal a random card from:');
+                    return;
+                }
+            } else {
+                player.hand.splice(handIndex, 1);
+                discardPile.push(card);
+
+                if (card.type === 'SKIP') {
+                    logs.push(`🪽 ${player.name} flew away (Skipped turn)!`);
+                    if (turnsRemaining > 1) turnsRemaining--;
+                    else { turnsRemaining = 1; nextIdx = getNextAliveIndex(players, pIdx); }
+                } else if (card.type === 'ATTACK') {
+                    logs.push(`⚔️ ${player.name} used Peck Attack! Next player takes +2 turns!`);
+                    turnsRemaining = turnsRemaining > 1 ? turnsRemaining + 2 : 2;
+                    nextIdx = getNextAliveIndex(players, pIdx);
+                } else if (card.type === 'PEEK') {
+                    logs.push(`🔮 ${player.name} used Quack Vision on the top 3 cards.`);
+                    if (!player.isBot) openPeekModal();
+                } else if (card.type === 'SHUFFLE') {
+                    logs.push(`🔀 ${player.name} shuffled the draw pile!`);
+                    const shuffled = shuffleArray(deck);
+                    deck.length = 0;
+                    deck.push(...shuffled);
+                } else if (card.type === 'NOPE') {
+                    if (turnsRemaining > 1) {
+                        logs.push(`📯 ${player.name} Honked (Nope)! Cancelled extra Attack turns!`);
+                        turnsRemaining = 1;
+                        nextIdx = getNextAliveIndex(players, pIdx);
+                    } else {
+                        logs.push(`📯 ${player.name} Honked (Nope) to skip their turn!`);
+                        nextIdx = getNextAliveIndex(players, pIdx);
+                    }
+                }
+            }
+
+            await updateDoc(getRoomDocRef(currentRoomCode), {
+                players, deck, discardPile, currentPlayerIndex: nextIdx, turnsRemaining, logs, updatedAt: Date.now()
+            });
+        }
+
+        function executeStealInState(thief, target, discardPile, logs) {
+            const nopeIdx = target.hand.findIndex(c => c.type === 'NOPE');
+            if (nopeIdx !== -1) {
+                const nope = target.hand.splice(nopeIdx, 1)[0];
+                discardPile.push(nope);
+                logs.push(`📯 ${target.name} blocked ${thief.name}'s steal with a Honk (Nope)!`);
+                return { blocked: true };
+            }
+            const stealIdx = Math.floor(Math.random() * target.hand.length);
+            const stolen = target.hand.splice(stealIdx, 1)[0];
+            thief.hand.push(stolen);
+            logs.push(`🦝 ${thief.name} stole a random card from ${target.name}!`);
+            return { blocked: false, card: stolen };
+        }
+
+        function openTargetModal(type, title, desc) {
+            if (type === 'PAIR') pendingTargetAction = { type: 'PAIR', indices: [...selectedCardIndices] };
+            const targets = roomData.players.filter(p => p.alive && p.id !== myUserId && p.hand.length > 0);
+            document.getElementById('target-modal-title').textContent = title;
+            document.getElementById('target-modal-desc').textContent = desc;
+            document.getElementById('target-players-list').innerHTML = targets.length === 0
+                ? `<p class="text-slate-500 text-sm font-bold">No players have cards!</p>`
+                : targets.map(t => `
+                    <button onclick="window.selectTarget('${t.id}')" class="w-full py-3 px-4 rounded-xl bg-purple-50 hover:bg-purple-100 border-2 border-purple-300 flex items-center justify-between font-bold text-purple-900 cursor-pointer">
+                        <span>${t.avatar} ${t.name}</span>
+                        <span class="text-xs bg-purple-200 px-2 py-0.5 rounded-full">${t.hand.length} cards</span>
+                    </button>
+                `).join('');
+            document.getElementById('target-modal').classList.remove('hidden');
+        }
+
+        window.selectTarget = async (targetId) => {
+            window.closeModal('target-modal');
+            if (!pendingTargetAction || !roomData) return;
+
+            const players = JSON.parse(JSON.stringify(roomData.players));
+            const discardPile = [...roomData.discardPile];
+            const logs = [...(roomData.logs || []).slice(-40)];
+            const thief = players.find(p => p.id === myUserId);
+            const target = players.find(p => p.id === targetId);
+            if (!thief || !target) return;
+
+            if (pendingTargetAction.type === 'PAIR') {
+                const [i1, i2] = [...pendingTargetAction.indices].sort((a, b) => b - a);
+                discardPile.push(thief.hand.splice(i1, 1)[0], thief.hand.splice(i2, 1)[0]);
+            } else if (pendingTargetAction.type === 'FAVOR') {
+                discardPile.push(thief.hand.splice(pendingTargetAction.cardIndex, 1)[0]);
+            }
+
+            const result = executeStealInState(thief, target, discardPile, logs);
+            selectedCardIndices = [];
+            pendingTargetAction = null;
+
+            await updateDoc(getRoomDocRef(currentRoomCode), {
+                players, discardPile, logs, updatedAt: Date.now()
+            });
+
+            if (result.blocked) showEventModal('📯', 'HONK! Blocked!', `${target.name} blocked your steal with a Nope card!`);
+            else if (result.card) showEventModal('🎁', 'Stolen!', `You swiped ${CARD_TYPES[result.card.type].icon} ${CARD_TYPES[result.card.type].name}!`);
+        };
+
+        window.handleDrawCard = () => {
+            if (!roomData) return;
+            const current = roomData.players[roomData.currentPlayerIndex];
+            if (!current || current.id !== myUserId || roomData.pendingBomb) return;
+            drawCardForPlayer(current.id);
+        };
+
+        async function drawCardForPlayer(playerId) {
+            const players = JSON.parse(JSON.stringify(roomData.players));
+            let deck = [...roomData.deck];
+            let discardPile = [...roomData.discardPile];
+            const logs = [...(roomData.logs || []).slice(-40)];
+            const pIdx = players.findIndex(p => p.id === playerId);
+            const player = players[pIdx];
+
+            if (deck.length === 0) {
+                deck = shuffleArray(discardPile);
+                discardPile = [];
+                logs.push('Deck empty! Shuffled discard pile back in.');
+            }
+
+            const drawn = deck.pop();
+            let nextIdx = roomData.currentPlayerIndex;
+            let turnsRemaining = roomData.turnsRemaining;
+            let pendingBomb = null;
+            let status = roomData.status;
+            let winnerId = roomData.winnerId;
+
+            if (drawn.type === 'DETONATE') {
+                const defuseIdx = player.hand.findIndex(c => c.type === 'DEFUSE');
+                if (defuseIdx !== -1) {
+                    const defuseCard = player.hand.splice(defuseIdx, 1)[0];
+                    discardPile.push(defuseCard);
+                    logs.push(`🍞 ${player.name} drew a Detonate Duck — DEFUSED it!`);
+                    if (player.isBot) {
+                        const pos = Math.floor(Math.random() * (deck.length + 1));
+                        deck.splice(pos, 0, drawn);
+                        if (turnsRemaining > 1) turnsRemaining--;
+                        else { turnsRemaining = 1; nextIdx = getNextAliveIndex(players, pIdx); }
+                    } else {
+                        pendingBomb = { playerId: player.id, card: drawn };
+                    }
+                } else {
+                    player.alive = false;
+                    discardPile.push(drawn);
+                    logs.push(`💥 BOOM! ${player.name} exploded and is out!`);
+                    turnsRemaining = 1;
+                    const alive = players.filter(p => p.alive);
+                    if (alive.length <= 1) {
+                        status = 'ended';
+                        winnerId = alive[0]?.id || player.id;
+                    } else {
+                        nextIdx = getNextAliveIndex(players, pIdx);
+                    }
+                }
+            } else {
+                player.hand.push(drawn);
+                logs.push(`🃏 ${player.name} drew a card.`);
+                if (turnsRemaining > 1) turnsRemaining--;
+                else { turnsRemaining = 1; nextIdx = getNextAliveIndex(players, pIdx); }
+            }
+
+            await updateDoc(getRoomDocRef(currentRoomCode), {
+                players, deck, discardPile, currentPlayerIndex: nextIdx, turnsRemaining, pendingBomb, status, winnerId, logs, updatedAt: Date.now()
+            });
+        }
+
+        window.reinsertBomb = async (position) => {
+            if (!roomData || !roomData.pendingBomb || roomData.pendingBomb.playerId !== myUserId) return;
+            const deck = [...roomData.deck];
+            const bomb = roomData.pendingBomb.card;
+            const logs = [...(roomData.logs || []).slice(-40)];
+
+            let idx = deck.length;
+            if (position === 'top') idx = deck.length;
+            else if (position === 'second') idx = Math.max(0, deck.length - 1);
+            else if (position === 'third') idx = Math.max(0, deck.length - 2);
+            else if (position === 'bottom') idx = 0;
+            else idx = Math.floor(Math.random() * (deck.length + 1));
+
+            deck.splice(idx, 0, bomb);
+            logs.push(`🤫 The Detonate Duck was secretly hidden back in the deck.`);
+
+            let turnsRemaining = roomData.turnsRemaining;
+            let nextIdx = roomData.currentPlayerIndex;
+            if (turnsRemaining > 1) turnsRemaining--;
+            else { turnsRemaining = 1; nextIdx = getNextAliveIndex(roomData.players, roomData.currentPlayerIndex); }
+
+            await updateDoc(getRoomDocRef(currentRoomCode), {
+                deck, pendingBomb: null, turnsRemaining, currentPlayerIndex: nextIdx, logs, updatedAt: Date.now()
+            });
+        };
+
+        /* --- HOST RUNS BOT TURNS --- */
+        function maybeRunBotTurn() {
+            clearTimeout(aiTimer);
+            if (!roomData || roomData.status !== 'playing' || roomData.hostId !== myUserId || roomData.pendingBomb) return;
+            const current = roomData.players[roomData.currentPlayerIndex];
+            if (!current || !current.isBot || !current.alive) return;
+
+            aiTimer = setTimeout(() => {
+                const skipIdx = current.hand.findIndex(c => c.type === 'SKIP' || c.type === 'ATTACK');
+                if (skipIdx !== -1 && (roomData.turnsRemaining > 1 || Math.random() < 0.45)) {
+                    playActionCard(current.id, skipIdx);
+                } else {
+                    drawCardForPlayer(current.id);
+                }
+            }, 1100);
+        }
+
+        /* --- MODALS --- */
+        function openPeekModal() {
+            const top3 = (roomData.deck || []).slice(-3).reverse();
+            document.getElementById('peek-cards-container').innerHTML = top3.length === 0
+                ? `<p class="text-slate-500 font-bold">Deck is empty!</p>`
+                : top3.map(c => renderCardHTML(c, { small: true, disabled: true })).join('');
+            document.getElementById('peek-modal').classList.remove('hidden');
+        }
+
+        window.openRulesModal = () => document.getElementById('rules-modal').classList.remove('hidden');
+        window.closeModal = (id) => document.getElementById(id).classList.add('hidden');
+
+        function showEventModal(icon, title, text) {
+            document.getElementById('event-modal-icon').textContent = icon;
+            document.getElementById('event-modal-title').textContent = title;
+            document.getElementById('event-modal-text').textContent = text;
+            document.getElementById('event-modal').classList.remove('hidden');
+        }
+
+        /* --- BOOTSTRAP --- */
+        window.onload = () => {
+            renderAvatarPicker();
+            checkUrlForRoomCode();
+            initFirebase();
+        };
+    </script>
+</body>
+</html>
